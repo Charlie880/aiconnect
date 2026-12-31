@@ -3,7 +3,8 @@
 // the Auto classifier blocked runs once with `allowAnyway` while the model's answer to it continues the turn. When that
 // answer fails, the turn stays, since its exchange is already in the transcript, and when the visitor stopped the
 // turn before the next request, its question and its block stay in the transcript for the model to read. A Stop
-// while the classifier answers late starts no tool, and the call leaves the conversation as one that never started.
+// while the classifier answers late starts no tool, and the call leaves the conversation as one that never started. A
+// block offers to run its call until the same call runs, whatever block or answer it ran from.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -359,4 +360,51 @@ test('Allow anyway after a Stop while the next call waited gives the model the q
   assert.deepEqual(read.map(({ role }) => role), ['system', 'user', 'assistant', 'tool', 'assistant', 'tool']);
   assert.equal(read[1].content, 'Order Piranesi');
   assert.deepEqual(read[2].role === 'assistant' && read[2].toolCalls?.map(({ id }) => id), ['o1']);
+});
+
+// A session that asks for each of `orders` in an answer of its own to one question, and whose classifier allows the
+// orders `allowed` says, in turn.
+function ordersInOneTurn(orders: Record<string, unknown>[], allowed: boolean[]): ProviderSession {
+  const asks = orders.map((args, index) => ({ id: `o${index + 1}`, name: 'place_order', arguments: args }));
+  return {
+    providerId: 'aiwallet', model: 'm',
+    chat: async (request) => {
+      if (request.options?.responseFormat) {
+        return answer(request, JSON.stringify({ allow: allowed.shift(), reason: 'You did not name a book.' }));
+      }
+      const call = asks.shift();
+      return call ? { message: { role: 'assistant', content: '', toolCalls: [call] }, finishReason: 'toolCalls',
+        model: 'm' } : answer(request, 'Done.');
+    },
+  };
+}
+
+// Whether each call of the turn offers to run it anyway.
+const offers = () => turns()[0].tools.map(({ allowAnyway }) => allowAnyway !== undefined);
+
+test('a block no longer offers to run its call once the same call ran in a later answer of the turn', async () => {
+  const { tools, ran } = shop();
+  const session = ordersInOneTurn([{ title: 'Piranesi', copies: 1 }, { copies: 1, title: 'Piranesi' }], [false, true]);
+  await useChatWith(session, tools, 'auto').send('Order the second one');
+  assert.deepEqual(ran, ['place_order']);
+  assert.deepEqual(offers(), [false, false]);
+});
+
+test('Allow anyway on one of two blocks of the same call takes the offer off the other', async () => {
+  const { tools, ran } = shop();
+  const session = ordersInOneTurn([{ title: 'Piranesi' }, { title: 'Piranesi' }], [false, false]);
+  await useChatWith(session, tools, 'auto').send('Order the second one');
+  assert.deepEqual(offers(), [true, true]);
+  turns()[0].tools[1].allowAnyway?.();
+  await until(() => turns()[0].tools[1].result);
+  assert.deepEqual(ran, ['place_order']);
+  assert.deepEqual(offers(), [false, false]);
+});
+
+test('a block keeps its offer when another call of the same tool ran', async () => {
+  const { tools, ran } = shop();
+  const session = ordersInOneTurn([{ title: 'Piranesi' }, { title: 'Gilead' }], [false, true]);
+  await useChatWith(session, tools, 'auto').send('Order the second one');
+  assert.deepEqual(ran, ['place_order']);
+  assert.deepEqual(offers(), [true, false]);
 });
