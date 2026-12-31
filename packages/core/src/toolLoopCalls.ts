@@ -5,6 +5,8 @@
 
 import { noteApproval } from './approval/approvalMemory.ts';
 import { eitherSignal } from './eitherSignal.ts';
+import { withFailureNote } from './failureNote.ts';
+import type { FailureNote } from './failureNote.ts';
 import { isArgumentObject } from './toolArguments.ts';
 import { INTERRUPTED, toolError } from './toolError.ts';
 import type { ConversationRun } from './toolLoop.ts';
@@ -30,13 +32,15 @@ async function keptResult(result: string | ToolResultPart[], images: boolean): P
 // a call an earlier run left without one (`resumed`), which the source's `resume` already started.
 interface CallRun {
   approvalToken?: string;
-  resumed?: Promise<string | ToolResultPart[]>;
+  resumed?: ResumedWait;
 }
 
-// A call an earlier run left without a result, which the source holds: the wait for its result, and the controller
-// that stops that wait with the visitor's Stop, which cancels its task, should the visitor decline the call.
+// A call an earlier run left without a result, which the source holds: the wait for its result, the note on which
+// the source marks a failure, and the controller that stops that wait with the visitor's Stop, which cancels its task,
+// should the visitor decline the call.
 export interface ResumedWait {
   waited: Promise<string | ToolResultPart[]>;
+  note: FailureNote;
   decline: AbortController;
 }
 
@@ -54,17 +58,18 @@ export function resumeWaiting(tools: ToolSource, calls: ToolCall[], run: Convers
     const decline = new AbortController();
     const signal = eitherSignal(eitherSignal(run.signal, decline.signal), failed);
     const { conversationId } = run.options;
-    const waited = tools.resume?.(call.name, call.id, { signal, images, ...(conversationId && { conversationId }) })
-      ?? null;
+    const note = { failed: false };
+    const waited = tools.resume?.(call.name, call.id,
+      withFailureNote({ signal, images, ...(conversationId && { conversationId }) }, note)) ?? null;
     waited?.catch(() => {});
-    waits.set(call.id, waited && { waited, decline });
+    waits.set(call.id, waited && { waited, note, decline });
   }
   return waits;
 }
 
 // The interrupted result of a call, which the model reads as an action whose outcome is unknown.
 export function interruptedResultOf(call: ToolCall): ToolMessage {
-  return { role: 'tool', toolCallId: call.id, name: call.name, content: INTERRUPTED };
+  return { role: 'tool', toolCallId: call.id, name: call.name, content: INTERRUPTED, outcome: 'failed' };
 }
 
 // The calls of the conversation's last answer that have no result: the messages end with that answer and the results
@@ -92,19 +97,23 @@ export async function runToolCall(tools: ToolSource, call: ToolCall, run: Conver
   signal?.throwIfAborted();
   hooks.onToolCall?.(call);
   signal?.throwIfAborted();
+  const note = resumed?.note ?? { failed: false };
   let content: string | ToolResultPart[];
   try {
     const { conversationId } = hooks;
     const callOptions = { signal, images, callId: call.id, ...(approvalToken ? { approvalToken } : {}),
       ...(conversationId && { conversationId }) };
-    const result = await untilStopped(resumed ?? tools.callTool(call.name, call.arguments, callOptions), signal);
+    const running = resumed?.waited ?? tools.callTool(call.name, call.arguments, withFailureNote(callOptions, note));
+    const result = await untilStopped(running, signal);
     content = await untilStopped(keptResult(result, images), signal);
   } catch (error) {
     signal?.throwIfAborted();
+    note.failed = true;
     content = toolError(error instanceof Error ? error.message : String(error));
   }
   hooks.onToolResult?.(call, toolResultStandIn(content));
-  return { role: 'tool', toolCallId: call.id, name: call.name, content };
+  const outcome = note.failed ? 'failed' : 'completed';
+  return { role: 'tool', toolCallId: call.id, name: call.name, content, outcome };
 }
 
 // The call a safety check blocked and the visitor allowed anyway, run once with the arguments the visitor saw. The
@@ -115,7 +124,7 @@ export async function runAllowedCall(run: ConversationRun, tools: ToolSource, ca
   const sent = { ...call, id: `${call.id}${ALLOWED_SUFFIX}` };
   run.added.push({ role: 'assistant', content: '', toolCalls: [sent] });
   if (!isArgumentObject(call.arguments)) {
-    run.added.push({ role: 'tool', toolCallId: sent.id, name: call.name, content: NOT_AN_OBJECT });
+    run.added.push({ role: 'tool', toolCallId: sent.id, name: call.name, content: NOT_AN_OBJECT, outcome: 'failed' });
     return;
   }
   run.watch?.toolCalled();

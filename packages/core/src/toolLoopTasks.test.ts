@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ConversationApproval } from './approval/approvalGate.ts';
 import { createApprovalMemory } from './approval/approvalMemory.ts';
+import { noteFailure } from './failureNote.ts';
 import { runConversation } from './toolLoop.ts';
 import type {
   AssistantMessage, ChatMessage, ChatRequest, ProviderSession, ToolCall, ToolCallOptions, ToolResumeOptions,
@@ -92,6 +93,20 @@ test('a call left without a result passes the gate, and the source resumes it wi
   assert.deepEqual(calls, []);
   assert.match(toolResults(requests[0])[0], /Order 7 placed/);
   assert.deepEqual(added.map(({ role }) => role), ['tool', 'assistant']);
+});
+
+test('a resumed call is recorded as failed when its source marks the result as an error', async () => {
+  for (const [marks, outcome] of [[false, 'completed'], [true, 'failed']] as const) {
+    const resume = async (_name: string, _callId: string, options: ToolResumeOptions = {}) => {
+      if (marks) {
+        noteFailure(options);
+      }
+      return 'The words of the shop';
+    };
+    const added = await runConversation({ session: sessionAnswering().session, tools: { ...shop().tools, resume },
+      messages: left });
+    assert.deepEqual(added.flatMap((message) => (message.role === 'tool' ? [message.outcome] : [])), [outcome]);
+  }
 });
 
 test('a resumed call the visitor declines has its task cancelled with a Stop and reads the refusal', async () => {

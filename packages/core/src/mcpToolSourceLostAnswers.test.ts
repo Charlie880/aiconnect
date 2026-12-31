@@ -11,6 +11,7 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
+import { withFailureNote } from './failureNote.ts';
 import { McpToolSource } from './mcpToolSource.ts';
 import { TASKS_EXTENSION } from './mcpTasks/taskShapes.ts';
 import { runConversation } from './toolLoop.ts';
@@ -130,7 +131,9 @@ for (const [name, server] of SERVERS) {
       const shop = shopServer({ ...server, lose });
       const source = new McpToolSource(await listening(shop.http, context));
       await source.listTools();
-      assert.equal(await source.callTool('place_order', {}), INTERRUPTED);
+      const note = { failed: false };
+      assert.equal(await source.callTool('place_order', {}, withFailureNote({}, note)), INTERRUPTED);
+      assert.ok(note.failed, 'the source marks that the call did not complete');
       assert.equal(shop.placed(), 1, 'the call is not sent again');
     });
   }

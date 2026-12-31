@@ -14,7 +14,7 @@ export const INTERRUPTED_RESULT = toolError(
 );
 
 export function interruptedResult(call: ToolCall): ChatMessage {
-  return { role: 'tool', toolCallId: call.id, name: call.name, content: INTERRUPTED_RESULT };
+  return { role: 'tool', toolCallId: call.id, name: call.name, content: INTERRUPTED_RESULT, outcome: 'failed' };
 }
 
 // The ids of the calls that have a result in `messages`.

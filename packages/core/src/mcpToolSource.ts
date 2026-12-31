@@ -26,6 +26,7 @@ import {
 } from '@modelcontextprotocol/client';
 import { DefaultJsonSchemaValidator } from '@modelcontextprotocol/client/_shims';
 import { APPROVAL_TOKEN_META } from './approvalTokenMeta.ts';
+import { noteFailure } from './failureNote.ts';
 import { IDEMPOTENCY_KEY_META } from './idempotencyKeyMeta.ts';
 import { mcpServerConnected } from './mcpAnnouncement.ts';
 import { mcpServerAddress } from './mcpServerAddress.ts';
@@ -152,7 +153,10 @@ interface CallPlan {
 }
 
 // The model reads what a call gave: the tool's result, a task's failure as a tool error, or the interrupted result.
-function readOutcome(outcome: CallOutcome, images: boolean): string | ToolResultPart[] {
+function readOutcome(outcome: CallOutcome, images: boolean, options: ToolCallOptions): string | ToolResultPart[] {
+  if (!outcome || 'error' in outcome || outcome.result.isError) {
+    noteFailure(options);
+  }
   if (!outcome) {
     return INTERRUPTED;
   }
@@ -345,9 +349,9 @@ export class McpToolSource implements ToolSource {
   // the visitor's second factor confirmed carries its approval token in `_meta`, for the server to verify before it
   // writes. Every call carries an idempotency key there, drawn once per call. Each copy of the request holds the same
   // one, whether the browser or this source sends it again, so the server can run the action once.
-  async callTool(name: string, args: Record<string, unknown>,
-    { signal, images = false, approvalToken, callId, conversationId }: ToolCallOptions = {},
+  async callTool(name: string, args: Record<string, unknown>, options: ToolCallOptions = {},
   ): Promise<string | ToolResultPart[]> {
+    const { signal, images = false, approvalToken, callId, conversationId } = options;
     const _meta = {
       [IDEMPOTENCY_KEY_META]: randomToken(IDEMPOTENCY_KEY_BYTES),
       ...(approvalToken && { [APPROVAL_TOKEN_META]: approvalToken }),
@@ -358,7 +362,7 @@ export class McpToolSource implements ToolSource {
     const call = callId !== undefined && conversationId !== undefined ? { callId, conversationId } : null;
     const onTask = (taskId: string) => call && this.tasks.set(call, taskId);
     const outcome = await this.tracked(call, signal, () => this.outcome({ name, params, signal, onTask }));
-    return readOutcome(outcome, images);
+    return readOutcome(outcome, images, options);
   }
 
   // The outcome of a call that did not come through `Client.callTool`, its result checked against the tool's output
@@ -374,7 +378,8 @@ export class McpToolSource implements ToolSource {
   // task started before this wait, so a server the page cannot connect to leaves its outcome unknown: the call reads as
   // interrupted, where a `callTool` whose handshake failed is an error, since its tool never ran.
   private async resumeHeld(name: string, call: CallAddress, taskId: string,
-    { signal, images = false }: ToolResumeOptions): Promise<string | ToolResultPart[]> {
+    options: ToolResumeOptions): Promise<string | ToolResultPart[]> {
+    const { signal, images = false } = options;
     const connection = await this.connected().catch((error: unknown) => {
       if (signal?.aborted) {
         throw error;
@@ -382,6 +387,7 @@ export class McpToolSource implements ToolSource {
       return null;
     });
     if (!connection) {
+      noteFailure(options);
       return INTERRUPTED;
     }
     const { client } = connection;
@@ -393,7 +399,7 @@ export class McpToolSource implements ToolSource {
       const legacy = client.getServerCapabilities()?.tasks !== undefined;
       return legacy ? this.checked(name, await legacyResult(client, task, signal)) : null;
     });
-    return readOutcome(outcome, images);
+    return readOutcome(outcome, images, options);
   }
 
   // Gives null at once, before any request, when the source recorded no task for the call `callId` of the conversation
