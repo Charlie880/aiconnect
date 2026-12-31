@@ -109,7 +109,7 @@ test('a call that never started leaves the answer that asked for it when the run
   assert.deepEqual(shop.transcript().slice(1), [
     { role: 'user', content: 'Order Piranesi and find a calm book' },
     { role: 'assistant', content: 'Ordering.', toolCalls: [ORDER] },
-    { role: 'tool', toolCallId: 'o1', name: 'place_order', content: INTERRUPTED_RESULT, outcome: 'failed' },
+    { role: 'tool', toolCallId: 'o1', name: 'place_order', content: INTERRUPTED_RESULT },
   ]);
 });
 

@@ -26,7 +26,6 @@ import {
 } from '@modelcontextprotocol/client';
 import { DefaultJsonSchemaValidator } from '@modelcontextprotocol/client/_shims';
 import { APPROVAL_TOKEN_META } from './approvalTokenMeta.ts';
-import { noteFailure } from './failureNote.ts';
 import { IDEMPOTENCY_KEY_META } from './idempotencyKeyMeta.ts';
 import { mcpServerConnected } from './mcpAnnouncement.ts';
 import { mcpServerAddress } from './mcpServerAddress.ts';
@@ -40,6 +39,7 @@ import { stoppedByVisitor, TASKS_EXTENSION } from './mcpTasks/taskShapes.ts';
 import type { CallOutcome, TaskState, ToolCallParams } from './mcpTasks/taskShapes.ts';
 import { toolResultContent, toolResultText } from './mcpToolResult.ts';
 import { answerLost } from './neverAnswered.ts';
+import { noteOutcome } from './outcomeNote.ts';
 import { INTERRUPTED, toolError } from './toolError.ts';
 import type {
   ToolAnnotations, ToolCallOptions, ToolDefinition, ToolListOptions, ToolResultPart, ToolResumeOptions, ToolSource,
@@ -154,11 +154,12 @@ interface CallPlan {
 
 // The model reads what a call gave: the tool's result, a task's failure as a tool error, or the interrupted result.
 function readOutcome(outcome: CallOutcome, images: boolean, options: ToolCallOptions): string | ToolResultPart[] {
-  if (!outcome || 'error' in outcome || outcome.result.isError) {
-    noteFailure(options);
-  }
   if (!outcome) {
+    noteOutcome(options, undefined);
     return INTERRUPTED;
+  }
+  if ('error' in outcome || outcome.result.isError) {
+    noteOutcome(options, 'failed');
   }
   if ('error' in outcome) {
     return toolError(outcome.error);
@@ -387,7 +388,7 @@ export class McpToolSource implements ToolSource {
       return null;
     });
     if (!connection) {
-      noteFailure(options);
+      noteOutcome(options, undefined);
       return INTERRUPTED;
     }
     const { client } = connection;

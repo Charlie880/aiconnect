@@ -5,8 +5,9 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { withFailureNote } from '../failureNote.ts';
 import { McpToolSource } from '../mcpToolSource.ts';
+import { withOutcomeNote } from '../outcomeNote.ts';
+import type { OutcomeNote } from '../outcomeNote.ts';
 import { INTERRUPTED } from '../toolError.ts';
 import { hasMcpTask } from './taskRecord.ts';
 import { listening, modernTaskServer } from './taskServers.testing.ts';
@@ -139,10 +140,10 @@ test('a held call whose server the page cannot reach reads as interrupted, since
   const offline = () => answering(async () => {
     throw new TypeError('fetch failed');
   });
-  const note = { failed: false };
-  assert.equal(await offline().resume('report', 'call_0', withFailureNote(options, note)), INTERRUPTED,
+  const note: OutcomeNote = { outcome: 'completed' };
+  assert.equal(await offline().resume('report', 'call_0', withOutcomeNote(options, note)), INTERRUPTED,
     'a network that is down');
-  assert.ok(note.failed, 'the source marks that the call did not complete');
+  assert.equal(note.outcome, undefined, 'the source marks that the outcome is unknown');
   const stopped = { ...options, signal: AbortSignal.abort() };
   await assert.rejects(async () => offline().resume('report', 'call_0', stopped), 'a call the visitor stopped');
 });

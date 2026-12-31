@@ -8,7 +8,8 @@ import type { ChatMessage, ToolCall, ToolCallOutcome } from '../types.ts';
 export interface EarlierCall {
   name: string;
   arguments: Record<string, unknown>;
-  // Absent for a call with no recorded outcome, as one that waits for a second person.
+  // Absent for a call with no recorded outcome, as one whose answer was lost or that waits for a second person. The
+  // classifier then reads the call alone, and may count it as made, since it may have acted.
   outcome?: ToolCallOutcome;
 }
 

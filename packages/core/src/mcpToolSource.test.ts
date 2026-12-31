@@ -10,9 +10,10 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { McpServer as ModernMcpServer, createMcpHandler } from '@modelcontextprotocol/server';
 import { APPROVAL_TOKEN_META } from './approvalTokenMeta.ts';
-import { withFailureNote } from './failureNote.ts';
 import { createChatGuard } from './guards/chatGuard.ts';
 import { McpToolSource } from './mcpToolSource.ts';
+import { withOutcomeNote } from './outcomeNote.ts';
+import type { OutcomeNote } from './outcomeNote.ts';
 import { toolError } from './toolError.ts';
 import { runConversation } from './toolLoop.ts';
 import type { ChatRequest, ProviderSession } from './types.ts';
@@ -421,10 +422,13 @@ test('a result that is not text still tells the model what the tool returned', a
   assert.equal(await source.callTool('stock', {}), '{"copies":3}');
   assert.equal(await source.callTool('order', {}),
     toolError('{"content":[{"type":"resource_link","name":"Help","uri":"https://shop.example/help"}]}'));
-  const notes = { order: { failed: false }, stock: { failed: false } };
-  await source.callTool('order', {}, withFailureNote({}, notes.order));
-  await source.callTool('stock', {}, withFailureNote({}, notes.stock));
-  assert.deepEqual(notes, { order: { failed: true }, stock: { failed: false } }, 'the source marks an error alone');
+  const notes: Record<'order' | 'stock', OutcomeNote> = {
+    order: { outcome: 'completed' }, stock: { outcome: 'completed' },
+  };
+  await source.callTool('order', {}, withOutcomeNote({}, notes.order));
+  await source.callTool('stock', {}, withOutcomeNote({}, notes.stock));
+  assert.deepEqual(notes, { order: { outcome: 'failed' }, stock: { outcome: 'completed' } },
+    'the source marks an error alone');
 });
 
 test('a cover reaches a model that reads images as an image part, and its error stays text', async (context) => {

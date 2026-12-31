@@ -14,13 +14,13 @@ const ONLY_WHEN_ASKED = 'so it did not run. Call it again only if the visitor as
 
 interface Settled {
   content: string;
-  outcome: ToolCallOutcome;
+  outcome?: ToolCallOutcome;
 }
 
 // The result of the call, with what became of it, once its request is settled, or null while it waits and for a call no
 // second person was asked about. An approved call ran on the site's server, whose result the card shows. A ticket
 // expires by the clock of the page too, so the second person may have approved it in time while the visitor was away:
-// its outcome is unknown.
+// its outcome is unknown, and none is written.
 function settledResult({ status, ticket, result }: ToolApproval): Settled | null {
   if (!ticket) {
     return null;
@@ -43,7 +43,6 @@ function settledResult({ status, ticket, result }: ToolApproval): Settled | null
       return {
         content: toolError(`the time for approval by ${approver} passed with no answer in this chat. The action's `
           + 'outcome is unknown; check before doing it again.'),
-        outcome: 'failed',
       };
     default:
       return null;

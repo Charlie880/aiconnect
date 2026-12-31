@@ -33,5 +33,5 @@ test('a run saves what became of each call, a block at once and a tool\'s answer
   record.started(stopped);
   record.interrupted();
   assert.deepEqual(outcomes(),
-    [['blocked', 'blocked'], ['waits', undefined], ['ran', 'completed'], ['stopped', 'failed']]);
+    [['blocked', 'blocked'], ['waits', undefined], ['ran', 'completed'], ['stopped', undefined]]);
 });

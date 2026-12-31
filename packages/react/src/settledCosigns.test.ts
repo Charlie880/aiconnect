@@ -48,7 +48,7 @@ test('each decision writes what became of the call, and a call that waits has no
   assert.equal(outcomeAfter('cosigned'), 'completed');
   assert.equal(outcomeAfter('refused'), 'declined');
   assert.equal(outcomeAfter('withdrawn'), 'declined');
-  assert.equal(outcomeAfter('expired'), 'failed');
+  assert.equal(outcomeAfter('expired'), undefined, 'the second person may have approved it in time');
 });
 
 test('a conversation no second person settled, or whose decisions are written, keeps its messages', () => {

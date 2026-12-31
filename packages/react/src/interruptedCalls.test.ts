@@ -12,8 +12,6 @@ const SEARCH: ToolCall = { id: 's1', name: 'search_books', arguments: { mood: 'c
 
 const result = (call: ToolCall, content: string): ChatMessage => (
   { role: 'tool', toolCallId: call.id, name: call.name, content });
-const interrupted = (call: ToolCall): ChatMessage => (
-  { role: 'tool', toolCallId: call.id, name: call.name, content: INTERRUPTED_RESULT, outcome: 'failed' });
 
 test('the interrupted result is a tool error that says the outcome is unknown', () => {
   assert.equal(isToolError(INTERRUPTED_RESULT), true);
@@ -27,7 +25,7 @@ test('a call with no result gets the interrupted result after the results its an
     { role: 'assistant', content: 'Ordering.', toolCalls: [SEARCH, ORDER] },
     result(SEARCH, '["Piranesi"]'),
   ];
-  assert.deepEqual(withInterruptedResults(messages), [...messages, interrupted(ORDER)]);
+  assert.deepEqual(withInterruptedResults(messages), [...messages, result(ORDER, INTERRUPTED_RESULT)]);
 });
 
 test('an earlier answer\'s missing result joins its own results, before the messages after them', () => {
@@ -38,7 +36,7 @@ test('an earlier answer\'s missing result joins its own results, before the mess
     { role: 'assistant', content: 'Let me check.' },
   ];
   assert.deepEqual(withInterruptedResults(messages), [
-    messages[0], messages[1], interrupted(ORDER), messages[2], messages[3],
+    messages[0], messages[1], result(ORDER, INTERRUPTED_RESULT), messages[2], messages[3],
   ]);
 });
 
@@ -64,7 +62,7 @@ const repeated: ChatMessage[] = [
 ];
 
 test('a call that reuses the id of an earlier answer\'s call gets the interrupted result of its own', () => {
-  assert.deepEqual(withInterruptedResults(repeated), [...repeated, interrupted(BUY)]);
+  assert.deepEqual(withInterruptedResults(repeated), [...repeated, result(BUY, INTERRUPTED_RESULT)]);
 });
 
 test('a conversation 0.1.26 kept with a repeated call id reads back with a result after each call, each its own',
@@ -81,6 +79,6 @@ test('a conversation 0.1.26 kept with a repeated call id reads back with a resul
     const bought = { ...BUY, id: 'call_1' };
     assert.deepEqual(readConversation(key, storage)?.exchanges, [[
       ...repeated.slice(0, 3), { role: 'assistant', content: '', toolCalls: [bought] },
-      interrupted(bought),
+      result(bought, INTERRUPTED_RESULT),
     ]]);
   });

@@ -1,11 +1,11 @@
 // What the conversation records of each call as it settles it, which the Auto classifier reads: a call that ran, one
-// that failed, one the classifier blocked, one the visitor declined or left, and one that still waits. A result whose
-// words copy a refusal keeps the outcome of the call. The last test is the conversation of #2263, where a call the
-// classifier blocked read as one that was made.
+// that failed, one whose answer was lost, one the classifier blocked, one the visitor declined or left, and one that
+// still waits. A result whose words copy a refusal keeps the outcome of the call. The last test is the conversation of
+// #2263, where a call the classifier blocked read as one that was made.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { noteFailure } from '../failureNote.ts';
+import { noteOutcome } from '../outcomeNote.ts';
 import { INTERRUPTED, toolError } from '../toolError.ts';
 import { runConversation } from '../toolLoop.ts';
 import type { ChatMessage, ProviderSession, ToolCall, ToolCallOptions, ToolMessage } from '../types.ts';
@@ -62,9 +62,16 @@ test('a call that ran is recorded by what its tool did', async () => {
   assert.equal(await outcomeOf(ordered), 'completed');
   assert.equal(await outcomeOf(() => { throw new Error('the card was refused'); }), 'failed');
   assert.equal(await outcomeOf((options) => {
-    noteFailure({ ...options });
-    return INTERRUPTED;
+    noteOutcome({ ...options }, 'failed');
+    return toolError('no such book');
   }), 'failed');
+});
+
+test('a call whose answer was lost has no outcome, since it may have acted', async () => {
+  assert.equal(await outcomeOf((options) => {
+    noteOutcome({ ...options }, undefined);
+    return INTERRUPTED;
+  }), undefined);
 });
 
 test('words a tool returns never change what became of its call', async () => {

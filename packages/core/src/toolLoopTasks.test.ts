@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ConversationApproval } from './approval/approvalGate.ts';
 import { createApprovalMemory } from './approval/approvalMemory.ts';
-import { noteFailure } from './failureNote.ts';
+import { noteOutcome } from './outcomeNote.ts';
 import { runConversation } from './toolLoop.ts';
 import type {
   AssistantMessage, ChatMessage, ChatRequest, ProviderSession, ToolCall, ToolCallOptions, ToolResumeOptions,
@@ -95,11 +95,17 @@ test('a call left without a result passes the gate, and the source resumes it wi
   assert.deepEqual(added.map(({ role }) => role), ['tool', 'assistant']);
 });
 
-test('a resumed call is recorded as failed when its source marks the result as an error', async () => {
-  for (const [marks, outcome] of [[false, 'completed'], [true, 'failed']] as const) {
+test('a call left without a result that no source holds is recorded with no outcome', async () => {
+  const added = await runConversation({ session: sessionAnswering().session, tools: shop().tools, messages: left });
+  assert.deepEqual(added.filter((message) => message.role === 'tool'),
+    [{ role: 'tool', toolCallId: CALL.id, name: CALL.name, content: INTERRUPTED }], 'it may have acted');
+});
+
+test('a resumed call is recorded by what its source marks: an error, an unknown outcome, or nothing', async () => {
+  for (const [marks, outcome] of [[false, 'completed'], [true, 'failed'], [true, undefined]] as const) {
     const resume = async (_name: string, _callId: string, options: ToolResumeOptions = {}) => {
       if (marks) {
-        noteFailure(options);
+        noteOutcome(options, outcome);
       }
       return 'The words of the shop';
     };

@@ -60,7 +60,7 @@ export interface AssistantMessage {
 }
 
 // What became of a tool call: its tool answered, it gave an error or never ran, the Auto classifier blocked it, or the
-// visitor or a second person turned it down. A call whose outcome is unknown counts as failed.
+// visitor or a second person turned it down.
 export type ToolCallOutcome = 'completed' | 'failed' | 'blocked' | 'declined';
 
 // A tool's result. It holds parts only when it carries an image, and text otherwise. Its text parts read a block to a
@@ -70,9 +70,9 @@ export interface ToolMessage {
   toolCallId: string;
   name: string;
   content: string | ToolResultPart[];
-  // Written where the call is settled, never read from the content, whose words are the tool's. Absent while the call
-  // waits for a second person, in a result `onToolResult` alone gave, and in a message a site or an earlier version
-  // wrote. No provider or wallet receives it.
+  // Written where the call is settled, never read from the content, whose words are the tool's. Absent for a call whose
+  // outcome is unknown, since it may have acted, while the call waits for a second person, in a result `onToolResult`
+  // alone gave, and in a message a site or an earlier version wrote. No provider or wallet receives it.
   outcome?: ToolCallOutcome;
 }
 

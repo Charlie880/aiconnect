@@ -373,8 +373,7 @@ test('a turn left while its order ran takes the exchange that holds its call, re
     };
     writeConversation(SHOP, conversation, storage);
     assert.deepEqual(readConversation(SHOP, storage), { ...conversation, exchanges: [exchange('First?', 'One.'),
-      [...asked, { role: 'tool', toolCallId: 'o1', name: 'place_order', content: INTERRUPTED_RESULT,
-        outcome: 'failed' }]] });
+      [...asked, { role: 'tool', toolCallId: 'o1', name: 'place_order', content: INTERRUPTED_RESULT }]] });
   });
 
 test('the calls of the last answer read back waiting when the chat can resume them, and interrupted otherwise', () => {
