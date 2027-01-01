@@ -4,7 +4,7 @@
 // answer fails, the turn stays, since its exchange is already in the transcript, and when the visitor stopped the
 // turn before the next request, its question and its block stay in the transcript for the model to read. A Stop
 // while the classifier answers late starts no tool, and the call leaves the conversation as one that never started. A
-// block offers to run its call until the same call runs, whatever block or answer it ran from.
+// block offers to run its call only while the same call has not run in the turn, whatever block or answer it ran from.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -407,4 +407,72 @@ test('a block keeps its offer when another call of the same tool ran', async () 
   await useChatWith(session, tools, 'auto').send('Order the second one');
   assert.deepEqual(ran, ['place_order']);
   assert.deepEqual(offers(), [true, false]);
+});
+
+test('a block offers nothing once the same call ran before it in the turn', async () => {
+  const { tools, ran } = shop();
+  const session = ordersInOneTurn([{ title: 'Piranesi', copies: 1 }, { copies: 1, title: 'Piranesi' }], [true, false]);
+  await useChatWith(session, tools, 'auto').send('Order Piranesi');
+  assert.deepEqual(ran, ['place_order']);
+  assert.equal(turns()[0].tools[1].approval?.status, 'blocked');
+  assert.deepEqual(offers(), [false, false]);
+});
+
+test('a block offers nothing once the visitor allowed the same call anyway and the model repeats it', async () => {
+  const { tools, ran } = shop();
+  const session = ordersInOneTurn([{ title: 'Piranesi' }], [false, false]);
+  const again = ordersInOneTurn([{ title: 'Piranesi' }], [false]);
+  let pressed = false;
+  const both: ProviderSession = { ...session, chat: (request) => (pressed ? again : session).chat(request) };
+  await useChatWith(both, tools, 'auto').send('Order the second one');
+  assert.deepEqual(offers(), [true]);
+  pressed = true;
+  turns()[0].tools[0].allowAnyway?.();
+  await until(() => turns()[0].tools[1]?.approval?.status === 'blocked');
+  assert.deepEqual(ran, ['place_order']);
+  assert.deepEqual(offers(), [false, false]);
+});
+
+test('a block keeps its offer when another call of the same tool ran before it', async () => {
+  const { tools, ran } = shop();
+  const session = ordersInOneTurn([{ title: 'Gilead' }, { title: 'Piranesi' }], [true, false]);
+  await useChatWith(session, tools, 'auto').send('Order both');
+  assert.deepEqual(ran, ['place_order']);
+  assert.deepEqual(offers(), [false, true]);
+});
+
+test('a block offers nothing once the same call started before it and was stopped with no result', async () => {
+  const { tools, ran } = shop();
+  let hangs = true;
+  const slow: ToolSource = { ...tools, callTool: (name, args) => {
+    const result = tools.callTool(name, args);
+    return hangs ? new Promise(() => {}) : result;
+  } };
+  const orders = [{ title: 'Gilead' }, { title: 'Piranesi' }, { title: 'Piranesi' }];
+  const chat = useChatWith(ordersInOneTurn(orders, [false, true, false]), slow, 'auto');
+  const sent = chat.send('Order both');
+  await until(() => ran.length === 1);
+  chat.stop();
+  await sent;
+  assert.deepEqual(offers(), [true, false]);
+  hangs = false;
+  turns()[0].tools[0].allowAnyway?.();
+  await until(() => turns()[0].tools[2]?.approval?.status === 'blocked');
+  assert.equal(turns()[0].tools[1].result, null);
+  assert.deepEqual(offers(), [false, false, false]);
+});
+
+test('a block keeps its offer when the same call ran for an earlier question', async () => {
+  const { tools, ran } = shop();
+  const first = ordersInOneTurn([{ title: 'Piranesi' }], [true]);
+  const second = ordersInOneTurn([{ title: 'Piranesi' }], [false]);
+  const session: ProviderSession = {
+    ...first, chat: (request) => (turns().length > 1 ? second : first).chat(request),
+  };
+  const chat = useChatWith(session, tools, 'auto');
+  await chat.send('Order Piranesi');
+  await chat.send('Order one more');
+  assert.deepEqual(ran, ['place_order']);
+  assert.equal(turns()[1].tools[0].approval?.status, 'blocked');
+  assert.notEqual(turns()[1].tools[0].allowAnyway, undefined);
 });

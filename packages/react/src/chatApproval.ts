@@ -1,7 +1,7 @@
 // Tool approval in a chat: the conversation's memory of its approvals, and the approval a question's run takes, which
 // writes each card and each settled call into the turn's tool activity. A card carries `decide` while it waits, and a
-// call the Auto classifier blocked carries `allowAnyway` while it is the last turn's and no same call ran since, so a
-// site that draws its own interface renders both from the activity alone.
+// call the Auto classifier blocked carries `allowAnyway` while it is the last turn's and no same call ran in that turn,
+// so a site that draws its own interface renders both from the activity alone.
 
 import type {
   ApprovalAnswer, ApprovalMemory, ApprovalRequest, ApprovalSetting, ApprovalStatus, ChatGuard, ConversationApproval,
@@ -60,6 +60,14 @@ export function withoutOffersOf(turn: ChatTurn, call: ToolCall): ChatTurn {
   const action = actionOf(call);
   return { ...turn, tools: turn.tools.map((activity) => (
     activity.allowAnyway && actionOf(activity.call) === action ? { ...activity, allowAnyway: undefined } : activity)) };
+}
+
+// Whether the same action as `call` started in the turn, as another call. The gate gives every call it refuses a status
+// of its own, so a call with no status or an approved one went to its tool, and may have acted even with no result.
+function startedIn(turn: ChatTurn, call: ToolCall): boolean {
+  const action = actionOf(call);
+  return turn.tools.some(({ call: other, approval }) => other.id !== call.id
+    && (!approval || approval.status === 'approved') && actionOf(other) === action);
 }
 
 export interface RunApprovalOptions {
@@ -163,7 +171,7 @@ export function runApproval({ setting, memory, guard, updateTurn, allowAnyway, c
           ...settledFrom(activity.approval), status, reason, title: titleOf(tool), ...(ticket && { ticket }),
         },
         decide: undefined,
-        allowAnyway: status === 'blocked' ? () => allowAnyway(call) : undefined,
+        allowAnyway: status === 'blocked' && !startedIn(turn, call) ? () => allowAnyway(call) : undefined,
       }), guard.toolVisible(call.name)));
     },
   };
